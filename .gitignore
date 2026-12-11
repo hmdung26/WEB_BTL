@@ -45,3 +45,7 @@ wwwroot/uploads/
 
 # ===== Docker =====
 # (image/tag do docker build tạo, không cần ignore thêm)
+
+# ===== Internal planning notes =====
+CLAUDE.md
+muctieu.md

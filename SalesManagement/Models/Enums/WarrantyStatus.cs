@@ -2,12 +2,8 @@ namespace SalesManagement.Models.Enums;
 
 public enum WarrantyStatus
 {
-    Active,
-    Requested,
-    Inspecting,
-    Repairing,
-    Replaced,
+    Pending,
+    Processing,
     Completed,
-    Rejected,
-    Expired
+    Rejected
 }

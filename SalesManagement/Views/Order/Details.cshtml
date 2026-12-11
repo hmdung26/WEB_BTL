@@ -30,6 +30,9 @@
                 case SalesManagement.Models.Enums.OrderStatus.Cancelled:
                     <span class="badge bg-danger">Đã hủy</span>
                     break;
+                case SalesManagement.Models.Enums.OrderStatus.Returned:
+                    <span class="badge bg-warning text-dark">Hoàn trả</span>
+                    break;
             }
         </p>
     </div>
@@ -116,5 +119,31 @@
     }
     <h4>Tổng cộng: <span class="text-danger">@Model.TotalAmount.ToString("N0") đ</span></h4>
 </div>
+
+@if (ViewBag.OrderSerials is List<WarehouseItem> serials && serials.Count > 0)
+{
+    <h5 class="mt-4">Mã Serial gắn với đơn hàng</h5>
+    <table class="table table-sm table-bordered">
+        <thead>
+            <tr><th>Sản phẩm</th><th>Số Serial</th><th>Trạng thái kho</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var wi in serials)
+            {
+                <tr>
+                    <td>@wi.Product.Name</td>
+                    <td><code>@wi.SerialNumber</code></td>
+                    <td>@wi.Status</td>
+                    <td>
+                        @if (Model.Status == SalesManagement.Models.Enums.OrderStatus.Delivered)
+                        {
+                            <a asp-controller="Warranty" asp-action="Lookup" asp-route-serialNumber="@wi.SerialNumber" class="btn btn-sm btn-outline-info">Tra cứu bảo hành</a>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
 
 <a asp-action="My" class="btn btn-secondary">Quay lại</a>

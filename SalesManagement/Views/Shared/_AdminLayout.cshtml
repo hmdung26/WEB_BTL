@@ -14,7 +14,7 @@
     <header>
         <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-dark bg-dark border-bottom box-shadow mb-3">
             <div class="container-fluid">
-                <a class="navbar-brand d-flex align-items-center" asp-controller="Dashboard" asp-action="Index">
+                <a class="navbar-brand d-flex align-items-center" asp-controller="@(User.IsInRole("Admin") ? "Dashboard" : "Order")" asp-action="Index">
                     <img src="~/images/logo.png" alt="T17PC" style="height:34px;" />
                 </a>
                 <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
@@ -23,27 +23,33 @@
                 </button>
                 <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
                     <ul class="navbar-nav flex-grow-1">
-                        <li class="nav-item">
-                            <a class="nav-link text-light" asp-controller="Dashboard" asp-action="Index">Dashboard</a>
-                        </li>
+                        @if (User.IsInRole("Admin"))
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link text-light" asp-controller="Dashboard" asp-action="Index">Dashboard</a>
+                            </li>
+                        }
                         <li class="nav-item">
                             <a class="nav-link text-light" asp-controller="Home" asp-action="Index">Trang chủ</a>
                         </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-light" asp-controller="Product" asp-action="Manage">Sản phẩm</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-light" asp-controller="Category" asp-action="Index">Danh mục</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-light" asp-controller="Brand" asp-action="Index">Thương hiệu</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-light" asp-controller="Banner" asp-action="Index">Banner</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-light" asp-controller="Promotion" asp-action="Index">Khuyến mãi</a>
-                        </li>
+                        @if (User.IsInRole("Admin"))
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link text-light" asp-controller="Product" asp-action="Manage">Sản phẩm</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-light" asp-controller="Category" asp-action="Index">Danh mục</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-light" asp-controller="Brand" asp-action="Index">Thương hiệu</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-light" asp-controller="Banner" asp-action="Index">Banner</a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-light" asp-controller="Promotion" asp-action="Index">Khuyến mãi</a>
+                            </li>
+                        }
                         <li class="nav-item">
                             <a class="nav-link text-light" asp-controller="Order" asp-action="Index">Đơn hàng</a>
                         </li>
@@ -56,11 +62,11 @@
                         <li class="nav-item">
                             <a class="nav-link text-light" asp-controller="Warranty" asp-action="Index">Bảo hành</a>
                         </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-light" asp-controller="AdminUser" asp-action="Index">Người dùng</a>
-                        </li>
                         @if (User.IsInRole("Admin"))
                         {
+                            <li class="nav-item">
+                                <a class="nav-link text-light" asp-controller="AdminUser" asp-action="Index">Người dùng</a>
+                            </li>
                             <li class="nav-item">
                                 <a class="nav-link text-light" asp-controller="FileUpload" asp-action="Index">Tải ảnh</a>
                             </li>

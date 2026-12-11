@@ -16,6 +16,7 @@ public class SalesOrder : IHasCreatedAt
     public OrderStatus Status { get; set; }
 
     public DateTime CreatedAt { get; set; }
+    public DateTime? DeliveredAt { get; set; }
 
     public int? UserId { get; set; }
     public ApplicationUser? User { get; set; }

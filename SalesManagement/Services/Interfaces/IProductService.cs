@@ -13,4 +13,6 @@ public interface IProductService
     Task<List<ProductListItemViewModel>> GetTopRatedAsync(int count);
 
     Task<List<CategorySectionViewModel>> GetProductsByCategoryAsync(int perCategory);
+
+    Task<(bool Success, string? ErrorMessage)> DeleteProductAsync(int id);
 }

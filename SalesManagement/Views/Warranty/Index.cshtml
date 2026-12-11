@@ -11,6 +11,10 @@
 {
     <div class="alert alert-success">@message</div>
 }
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger">@error</div>
+}
 
 <table class="table table-striped align-middle">
     <thead>
@@ -27,23 +31,37 @@
         @foreach (var w in Model)
         {
             <tr>
-                <td>@w.SerialNumber</td>
+                <td><code>@w.SerialNumber</code></td>
                 <td>@(w.WarehouseItem?.Product.Name ?? "—")</td>
                 <td>@(w.User?.FullName ?? w.User?.Email ?? "—")</td>
                 <td>@w.StartDate.ToString("dd/MM/yyyy") - @w.EndDate.ToString("dd/MM/yyyy")</td>
                 <td>
-                    <span class="badge bg-info">@w.Status</span>
+                    @switch (w.Status)
+                    {
+                        case WarrantyStatus.Pending:
+                            <span class="badge bg-secondary">Pending</span>
+                            break;
+                        case WarrantyStatus.Processing:
+                            <span class="badge bg-info text-dark">Processing</span>
+                            break;
+                        case WarrantyStatus.Completed:
+                            <span class="badge bg-success">Completed</span>
+                            break;
+                        case WarrantyStatus.Rejected:
+                            <span class="badge bg-danger">Rejected</span>
+                            break;
+                    }
                 </td>
                 <td>
                     <form asp-action="UpdateStatus" method="post" class="d-flex gap-1">
                         <input type="hidden" name="id" value="@w.Id" />
-                        <select name="status" class="form-select form-select-sm" style="max-width:130px;">
+                        <select name="status" class="form-select form-select-sm" style="max-width:140px;">
                             @foreach (var s in Enum.GetValues<WarrantyStatus>())
                             {
                                 <option value="@s" selected="@(s == w.Status)">@s</option>
                             }
                         </select>
-                        <input type="text" name="note" class="form-control form-control-sm" style="max-width:150px;" placeholder="Ghi chú" />
+                        <input type="text" name="note" class="form-control form-control-sm" style="max-width:170px;" placeholder="Ghi chú xử lý" />
                         <button type="submit" class="btn btn-sm btn-outline-primary">Lưu</button>
                     </form>
                 </td>

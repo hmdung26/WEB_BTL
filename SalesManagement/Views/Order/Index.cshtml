@@ -1,8 +1,20 @@
 @model IEnumerable<SalesOrder>
 @using SalesManagement.Models.Enums
+@using SalesManagement.Services.Implementations
 @{
     ViewData["Title"] = "Quản lý đơn hàng";
     Layout = "_AdminLayout";
+
+    string StatusLabel(OrderStatus s) => s switch
+    {
+        OrderStatus.Pending => "Chờ xử lý (Pending)",
+        OrderStatus.Processing => "Đang xử lý (Processing)",
+        OrderStatus.Shipped => "Đang giao (Shipped)",
+        OrderStatus.Delivered => "Đã giao (Delivered)",
+        OrderStatus.Cancelled => "Đã hủy (Cancelled)",
+        OrderStatus.Returned => "Hoàn trả (Returned)",
+        _ => s.ToString()
+    };
 }
 
 <h1 class="mb-4">Quản lý đơn hàng</h1>
@@ -10,6 +22,10 @@
 @if (TempData["StatusMessage"] is string message)
 {
     <div class="alert alert-success">@message</div>
+}
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger">@error</div>
 }
 
 <table class="table table-striped align-middle">
@@ -26,6 +42,7 @@
     <tbody>
         @foreach (var order in Model)
         {
+            var nextStatuses = OrderService.GetAllowedTransitions(order.Status);
             <tr>
                 <td>#@order.Id</td>
                 <td>@(order.User?.FullName ?? order.CustomerName)</td>
@@ -49,20 +66,32 @@
                         case OrderStatus.Cancelled:
                             <span class="badge bg-danger">Đã hủy</span>
                             break;
+                        case OrderStatus.Returned:
+                            <span class="badge bg-warning text-dark">Hoàn trả</span>
+                            break;
                     }
                 </td>
                 <td>
-                    <form asp-action="UpdateStatus" method="post" class="d-flex gap-1">
-                        <input type="hidden" name="id" value="@order.Id" />
-                        <select name="status" class="form-select form-select-sm" style="max-width:140px;">
-                            @foreach (var s in Enum.GetValues<OrderStatus>())
-                            {
-                                <option value="@s" selected="@(s == order.Status)">@s</option>
-                            }
-                        </select>
-                        <button type="submit" class="btn btn-sm btn-outline-primary">Cập nhật</button>
-                    </form>
-                    <a asp-action="Details" asp-route-id="@order.Id" class="btn btn-sm btn-link">Chi tiết</a>
+                    <div class="d-flex align-items-center gap-2">
+                        @if (nextStatuses.Count > 0)
+                        {
+                            <form asp-action="UpdateStatus" method="post" class="d-flex gap-1">
+                                <input type="hidden" name="id" value="@order.Id" />
+                                <select name="status" class="form-select form-select-sm" style="max-width:190px;">
+                                    @foreach (var s in nextStatuses)
+                                    {
+                                        <option value="@s">@StatusLabel(s)</option>
+                                    }
+                                </select>
+                                <button type="submit" class="btn btn-sm btn-outline-primary">Cập nhật</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <span class="text-muted small">Đã chốt trạng thái</span>
+                        }
+                        <a asp-action="Details" asp-route-id="@order.Id" class="btn btn-sm btn-link">Chi tiết</a>
+                    </div>
                 </td>
             </tr>
         }

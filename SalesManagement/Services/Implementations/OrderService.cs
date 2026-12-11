@@ -8,16 +8,30 @@ namespace SalesManagement.Services.Implementations;
 
 public class OrderService : IOrderService
 {
+    private static readonly Dictionary<OrderStatus, OrderStatus[]> AllowedTransitions = new()
+    {
+        [OrderStatus.Pending] = new[] { OrderStatus.Processing, OrderStatus.Cancelled },
+        [OrderStatus.Processing] = new[] { OrderStatus.Shipped, OrderStatus.Cancelled },
+        [OrderStatus.Shipped] = new[] { OrderStatus.Delivered, OrderStatus.Returned },
+        [OrderStatus.Delivered] = Array.Empty<OrderStatus>(),
+        [OrderStatus.Cancelled] = Array.Empty<OrderStatus>(),
+        [OrderStatus.Returned] = Array.Empty<OrderStatus>()
+    };
+
     private readonly AppDbContext _context;
     private readonly ICartService _cartService;
-    private readonly INotificationService _notificationService;
 
-    public OrderService(AppDbContext context, ICartService cartService, INotificationService notificationService)
+    public OrderService(AppDbContext context, ICartService cartService)
     {
         _context = context;
         _cartService = cartService;
-        _notificationService = notificationService;
     }
+
+    public static IReadOnlyList<OrderStatus> GetAllowedTransitions(OrderStatus current)
+        => AllowedTransitions.TryGetValue(current, out var next) ? next : Array.Empty<OrderStatus>();
+
+    public IReadOnlyList<OrderStatus> GetAllowedNextStatuses(OrderStatus currentStatus)
+        => GetAllowedTransitions(currentStatus);
 
     public async Task<SalesOrder> CreateOrderFromCartAsync(
         ApplicationUser user, string customerName, string? customerPhone, string? customerAddress)
@@ -28,98 +42,263 @@ public class OrderService : IOrderService
             throw new InvalidOperationException("Giỏ hàng trống.");
         }
 
-        // Load products and lock them for the duration of the transaction.
-        var productIds = cart.Items.Select(i => i.ProductId).ToList();
-        var products = await _context.Products
-            .Where(p => productIds.Contains(p.Id))
-            .ToListAsync();
-
-        foreach (var item in cart.Items)
+        using var transaction = await _context.Database.BeginTransactionAsync();
+        try
         {
-            var product = products.First(p => p.Id == item.ProductId);
-            if (product.StockQuantity < item.Quantity)
+            var productIds = cart.Items.Select(i => i.ProductId).Distinct().ToList();
+            var products = await _context.Products
+                .Where(p => productIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id);
+
+            var reservedByProduct = new List<WarehouseItem>();
+
+            foreach (var item in cart.Items)
             {
-                throw new InvalidOperationException($"Sản phẩm \"{product.Name}\" không đủ số lượng tồn kho (còn {product.StockQuantity}).");
+                if (!products.TryGetValue(item.ProductId, out var product))
+                {
+                    throw new InvalidOperationException($"Sản phẩm mã #{item.ProductId} không tồn tại.");
+                }
+
+                var availableItems = await _context.WarehouseItems
+                    .Where(w => w.ProductId == item.ProductId && w.Status == WarehouseItemStatus.Available)
+                    .OrderBy(w => w.Id)
+                    .Take(item.Quantity)
+                    .ToListAsync();
+
+                if (product.StockQuantity < item.Quantity || availableItems.Count < item.Quantity)
+                {
+                    var realAvailable = Math.Min(product.StockQuantity, availableItems.Count);
+                    throw new InvalidOperationException(
+                        $"Sản phẩm \"{product.Name}\" không đủ tồn kho thực tế (sẵn sàng: {realAvailable}).");
+                }
+
+                reservedByProduct.AddRange(availableItems);
             }
-        }
 
-        // Determine discount from the applied promotion.
-        var promotion = await ResolvePromotionAsync(cart.PromoCode, cart.SubTotal);
-        var discount = promotion is null ? 0m : CalculateDiscount(promotion, cart.SubTotal);
+            // Validate promotion inside the transaction.
+            var promotion = await ResolvePromotionAsync(cart.PromoCode, cart.SubTotal);
+            var discount = promotion is null ? 0m : CalculateDiscount(promotion, cart.SubTotal);
+            var totalAmount = Math.Max(0m, cart.SubTotal - discount);
 
-        var order = new SalesOrder
-        {
-            CustomerName = customerName,
-            CustomerPhone = customerPhone,
-            CustomerAddress = customerAddress,
-            SubTotal = cart.SubTotal,
-            DiscountAmount = discount,
-            TotalAmount = cart.SubTotal - discount,
-            Status = OrderStatus.Pending,
-            UserId = user.Id,
-            PromotionId = promotion?.Id,
-            Payment = new Payment
+            var order = new SalesOrder
             {
-                Method = PaymentMethod.Cod,
-                Status = PaymentStatus.Pending,
-                Amount = cart.SubTotal - discount
-            },
-            OrderItems = cart.Items.Select(i => new OrderItem
+                CustomerName = customerName,
+                CustomerPhone = customerPhone,
+                CustomerAddress = customerAddress,
+                SubTotal = cart.SubTotal,
+                DiscountAmount = discount,
+                TotalAmount = totalAmount,
+                Status = OrderStatus.Pending,
+                UserId = user.Id,
+                PromotionId = promotion?.Id,
+                Payment = new Payment
+                {
+                    Method = PaymentMethod.Cod,
+                    Status = PaymentStatus.Pending,
+                    Amount = totalAmount
+                },
+                OrderItems = cart.Items.Select(i => new OrderItem
+                {
+                    ProductId = i.ProductId,
+                    Quantity = i.Quantity,
+                    Price = i.Price,
+                    SubTotal = i.SubTotal
+                }).ToList()
+            };
+
+            foreach (var item in cart.Items)
             {
-                ProductId = i.ProductId,
-                Quantity = i.Quantity,
-                Price = i.Price,
-                SubTotal = i.SubTotal
-            }).ToList()
-        };
+                products[item.ProductId].StockQuantity -= item.Quantity;
+            }
 
-        _context.Orders.Add(order);
+            if (promotion is not null)
+            {
+                promotion.UsedCount++;
+            }
 
-        // Deduct aggregate stock.
-        foreach (var item in cart.Items)
-        {
-            var product = products.First(p => p.Id == item.ProductId);
-            product.StockQuantity -= item.Quantity;
+            _context.Orders.Add(order);
+            await _context.SaveChangesAsync();
+
+            var now = DateTime.Now;
+            foreach (var wi in reservedByProduct)
+            {
+                wi.OrderId = order.Id;
+                wi.Status = WarehouseItemStatus.Reserved;
+                wi.LastUpdated = now;
+            }
+
+            _context.Invoices.Add(new Invoice
+            {
+                OrderId = order.Id,
+                InvoiceNumber = $"INV-{now:yyyyMMdd}-{order.Id}",
+                IssuedAt = now
+            });
+
+            _context.Notifications.Add(new Notification
+            {
+                UserId = user.Id,
+                Title = "Đặt hàng thành công",
+                Message = $"Đặt hàng thành công. Mã đơn: #{order.Id}",
+                Read = false
+            });
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return order;
         }
-
-        // Reserve per-serial warehouse items to keep both inventory layers in sync.
-        foreach (var item in cart.Items)
+        catch
         {
-            await ReserveWarehouseItemsAsync(item.ProductId, item.Quantity, order);
+            await transaction.RollbackAsync();
+            throw;
         }
-
-        // Increment promotion usage.
-        if (promotion is not null)
-        {
-            promotion.UsedCount++;
-        }
-
-        await _context.SaveChangesAsync();
-        await _cartService.ClearAsync();
-
-        await _notificationService.CreateAsync(user.Id, "Đặt hàng thành công",
-            $"Đơn hàng #{order.Id} của bạn đã được ghi nhận với tổng {order.TotalAmount:N0} đ.");
-
-        return order;
     }
 
     public async Task CancelOrderAsync(int orderId, int userId)
     {
-        var order = await _context.Orders
-            .Include(o => o.OrderItems)
-            .FirstOrDefaultAsync(o => o.Id == orderId && o.UserId == userId);
-
-        if (order is null)
+        using var transaction = await _context.Database.BeginTransactionAsync();
+        try
         {
-            throw new InvalidOperationException("Không tìm thấy đơn hàng.");
-        }
+            var order = await _context.Orders
+                .Include(o => o.OrderItems)
+                .Include(o => o.Payment)
+                .FirstOrDefaultAsync(o => o.Id == orderId && o.UserId == userId);
 
-        if (order.Status is OrderStatus.Delivered or OrderStatus.Cancelled)
+            if (order is null)
+            {
+                throw new InvalidOperationException("Không tìm thấy đơn hàng.");
+            }
+
+            if (order.Status != OrderStatus.Pending)
+            {
+                throw new InvalidOperationException(
+                    "Chỉ có thể hủy đơn hàng khi đơn đang ở trạng thái Chờ xử lý (Pending).");
+            }
+
+            await ReleaseOrderInventoryAsync(order);
+            order.Status = OrderStatus.Cancelled;
+
+            _context.Notifications.Add(new Notification
+            {
+                UserId = userId,
+                Title = $"Đơn hàng #{order.Id} đã hủy",
+                Message = $"Đơn hàng #{order.Id} đã được hủy thành công.",
+                Read = false
+            });
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch
         {
-            throw new InvalidOperationException("Đơn hàng không thể hủy ở trạng thái hiện tại.");
+            await transaction.RollbackAsync();
+            throw;
         }
+    }
 
-        // Restore aggregate stock.
+    public async Task UpdateOrderStatusAsync(int orderId, OrderStatus newStatus)
+    {
+        using var transaction = await _context.Database.BeginTransactionAsync();
+        try
+        {
+            var order = await _context.Orders
+                .Include(o => o.OrderItems)
+                .Include(o => o.Payment)
+                .FirstOrDefaultAsync(o => o.Id == orderId);
+
+            if (order is null)
+            {
+                throw new InvalidOperationException("Không tìm thấy đơn hàng.");
+            }
+
+            var allowed = GetAllowedTransitions(order.Status);
+            if (!allowed.Contains(newStatus))
+            {
+                throw new InvalidOperationException(
+                    $"Không thể chuyển trạng thái đơn hàng từ {order.Status} sang {newStatus}.");
+            }
+
+            var now = DateTime.Now;
+            string notificationMessage;
+
+            switch (order.Status, newStatus)
+            {
+                case (OrderStatus.Pending, OrderStatus.Processing):
+                    notificationMessage = $"Đơn hàng #{order.Id} đã được xác nhận và đang xử lý.";
+                    break;
+
+                case (OrderStatus.Pending, OrderStatus.Cancelled):
+                case (OrderStatus.Processing, OrderStatus.Cancelled):
+                    await ReleaseOrderInventoryAsync(order);
+                    notificationMessage = $"Đơn hàng #{order.Id} đã bị hủy.";
+                    break;
+
+                case (OrderStatus.Processing, OrderStatus.Shipped):
+                    await MarkOrderWarehouseItemsSoldAsync(order.Id, now);
+                    notificationMessage = $"Đơn hàng #{order.Id} đã xuất kho và đang được giao.";
+                    break;
+
+                case (OrderStatus.Shipped, OrderStatus.Delivered):
+                    order.DeliveredAt = now;
+                    await MarkOrderWarehouseItemsSoldAsync(order.Id, now);
+                    if (order.Payment is not null
+                        && order.Payment.Method == PaymentMethod.Cod
+                        && order.Payment.Status == PaymentStatus.Pending)
+                    {
+                        order.Payment.Status = PaymentStatus.Paid;
+                        order.Payment.PaidAt = now;
+                    }
+                    notificationMessage = $"Đơn hàng #{order.Id} đã giao thành công. Thời hạn bảo hành sản phẩm đã được kích hoạt.";
+                    break;
+
+                case (OrderStatus.Shipped, OrderStatus.Returned):
+                    await ReleaseOrderInventoryAsync(order);
+                    notificationMessage = $"Đơn hàng #{order.Id} đã được hoàn trả về kho.";
+                    break;
+
+                default:
+                    throw new InvalidOperationException(
+                        $"Không thể chuyển trạng thái đơn hàng từ {order.Status} sang {newStatus}.");
+            }
+
+            order.Status = newStatus;
+
+            if (order.UserId.HasValue)
+            {
+                _context.Notifications.Add(new Notification
+                {
+                    UserId = order.UserId.Value,
+                    Title = $"Đơn hàng #{order.Id} cập nhật trạng thái",
+                    Message = notificationMessage,
+                    Read = false
+                });
+            }
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+    }
+
+    private async Task MarkOrderWarehouseItemsSoldAsync(int orderId, DateTime timestamp)
+    {
+        var items = await _context.WarehouseItems
+            .Where(w => w.OrderId == orderId && w.Status != WarehouseItemStatus.Sold)
+            .ToListAsync();
+
+        foreach (var wi in items)
+        {
+            wi.Status = WarehouseItemStatus.Sold;
+            wi.LastUpdated = timestamp;
+        }
+    }
+
+    private async Task ReleaseOrderInventoryAsync(SalesOrder order)
+    {
         foreach (var item in order.OrderItems)
         {
             var product = await _context.Products.FirstOrDefaultAsync(p => p.Id == item.ProductId);
@@ -129,21 +308,24 @@ public class OrderService : IOrderService
             }
         }
 
-        // Release reserved warehouse items.
-        var reservedItems = await _context.WarehouseItems
-            .Where(w => w.OrderId == order.Id && w.Status == WarehouseItemStatus.Reserved)
+        var now = DateTime.Now;
+        var linkedItems = await _context.WarehouseItems
+            .Where(w => w.OrderId == order.Id)
             .ToListAsync();
 
-        foreach (var wi in reservedItems)
+        foreach (var wi in linkedItems)
         {
             wi.Status = WarehouseItemStatus.Available;
             wi.OrderId = null;
-            wi.LastUpdated = DateTime.UtcNow;
+            wi.LastUpdated = now;
         }
 
-        order.Status = OrderStatus.Cancelled;
+        if (order.Payment is not null && order.Payment.Status == PaymentStatus.Paid)
+        {
+            order.Payment.Status = PaymentStatus.Refunded;
+            order.Payment.PaidAt = null;
+        }
 
-        // Release the promotion slot if one was used.
         if (order.PromotionId.HasValue)
         {
             var promo = await _context.Promotions.FirstOrDefaultAsync(p => p.Id == order.PromotionId.Value);
@@ -152,51 +334,16 @@ public class OrderService : IOrderService
                 promo.UsedCount--;
             }
         }
-
-        await _context.SaveChangesAsync();
     }
 
-    private async Task ReserveWarehouseItemsAsync(int productId, int quantity, SalesOrder order)
-    {
-        var available = await _context.WarehouseItems
-            .Where(w => w.ProductId == productId && w.Status == WarehouseItemStatus.Available)
-            .OrderBy(w => w.Id)
-            .Take(quantity)
-            .ToListAsync();
-
-        var reservedCount = 0;
-        foreach (var wi in available)
-        {
-            wi.Status = WarehouseItemStatus.Reserved;
-            wi.ReservedOrder = order;
-            wi.LastUpdated = DateTime.UtcNow;
-            reservedCount++;
-        }
-
-        // If there aren't enough serialized records, create the remainder so the two
-        // inventory layers stay consistent with the aggregate stock deduction.
-        for (var i = reservedCount; i < quantity; i++)
-        {
-            _context.WarehouseItems.Add(new WarehouseItem
-            {
-                ProductId = productId,
-                Barcode = GenerateCode("BC"),
-                SerialNumber = GenerateCode("SN"),
-                Status = WarehouseItemStatus.Reserved,
-                ReservedOrder = order,
-                LastUpdated = DateTime.UtcNow
-            });
-        }
-    }
-
-    private async Task<Models.Promotion?> ResolvePromotionAsync(string? code, decimal subTotal)
+    private async Task<Promotion?> ResolvePromotionAsync(string? code, decimal subTotal)
     {
         if (string.IsNullOrWhiteSpace(code))
         {
             return null;
         }
 
-        var now = DateTime.UtcNow;
+        var now = DateTime.Now;
         var promo = await _context.Promotions
             .FirstOrDefaultAsync(p => p.Code == code && p.Active);
 
@@ -223,15 +370,10 @@ public class OrderService : IOrderService
         return promo;
     }
 
-    private static decimal CalculateDiscount(Models.Promotion promo, decimal subTotal)
+    private static decimal CalculateDiscount(Promotion promo, decimal subTotal)
     {
         return promo.DiscountType == PromotionDiscountType.Percent
             ? Math.Round(subTotal * promo.DiscountValue / 100m, 2)
             : Math.Min(promo.DiscountValue, subTotal);
-    }
-
-    private static string GenerateCode(string prefix)
-    {
-        return $"{prefix}-{DateTime.UtcNow.Ticks:X}{Random.Shared.Next(1000, 9999)}";
     }
 }

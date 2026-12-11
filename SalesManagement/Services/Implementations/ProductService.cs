@@ -10,10 +10,12 @@ namespace SalesManagement.Services.Implementations;
 public class ProductService : IProductService
 {
     private readonly AppDbContext _context;
+    private readonly IFileUploadService _fileUploadService;
 
-    public ProductService(AppDbContext context)
+    public ProductService(AppDbContext context, IFileUploadService fileUploadService)
     {
         _context = context;
+        _fileUploadService = fileUploadService;
     }
 
     public async Task<ProductListViewModel> GetProductsAsync(ProductFilter filter)
@@ -136,10 +138,15 @@ public class ProductService : IProductService
 
         var averageRating = reviews.Count == 0 ? 0 : reviews.Average(r => r.Rating);
 
-        var canReview = currentUserId.HasValue && await _context.OrderItems
+        var hasPurchased = currentUserId.HasValue && await _context.OrderItems
             .AnyAsync(oi => oi.ProductId == id
                 && oi.Order.UserId == currentUserId.Value
                 && oi.Order.Status == Models.Enums.OrderStatus.Delivered);
+
+        var hasReviewed = currentUserId.HasValue && await _context.ProductReviews
+            .AnyAsync(r => r.ProductId == id && r.UserId == currentUserId.Value);
+
+        var canReview = hasPurchased && !hasReviewed;
 
         var imageUrls = product.ProductImages
             .OrderBy(i => i.SortOrder)
@@ -167,7 +174,8 @@ public class ProductService : IProductService
             Reviews = reviews,
             AverageRating = averageRating,
             ReviewCount = reviews.Count,
-            CanReview = canReview
+            CanReview = canReview,
+            HasReviewed = hasReviewed
         };
     }
 
@@ -267,5 +275,35 @@ public class ProductService : IProductService
                     .Average() ?? 0
             })
             .ToListAsync();
+    }
+
+    public async Task<(bool Success, string? ErrorMessage)> DeleteProductAsync(int id)
+    {
+        var product = await _context.Products
+            .Include(p => p.ProductImages)
+            .FirstOrDefaultAsync(p => p.Id == id);
+
+        if (product is null)
+        {
+            return (false, null);
+        }
+
+        var hasOrders = await _context.OrderItems.AnyAsync(oi => oi.ProductId == id);
+        var hasLinkedWarehouse = await _context.WarehouseItems.AnyAsync(w => w.ProductId == id && w.OrderId != null);
+        if (hasOrders || hasLinkedWarehouse)
+        {
+            return (false, "Sản phẩm đã phát sinh đơn hàng, không thể xóa");
+        }
+
+        _fileUploadService.DeleteFile(product.ImageUrl);
+        foreach (var image in product.ProductImages)
+        {
+            _fileUploadService.DeleteFile(image.ImageUrl);
+        }
+
+        _context.Products.Remove(product);
+        await _context.SaveChangesAsync();
+
+        return (true, null);
     }
 }

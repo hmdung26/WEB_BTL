@@ -6,34 +6,64 @@
 
 <h1 class="mb-4">Tra cứu bảo hành</h1>
 
+@if (TempData["StatusMessage"] is string statusMessage)
+{
+    <div class="alert alert-success">@statusMessage</div>
+}
+
 <form asp-action="Lookup" method="post" class="row g-2 align-items-end mb-4">
     <div asp-validation-summary="ModelOnly" class="text-danger mb-2"></div>
     <div class="col-md-6">
         <label asp-for="SerialNumber" class="form-label"></label>
-        <input asp-for="SerialNumber" class="form-control" placeholder="Nhập số serial..." />
+        <input asp-for="SerialNumber" class="form-control" placeholder="Nhập số serial (VD: SN-VGA4060TI-0001)..." />
     </div>
     <div class="col-md-2">
         <button type="submit" class="btn btn-primary w-100">Tra cứu</button>
     </div>
     <div class="col-md-4 text-md-end">
-        <a asp-action="Submit" class="btn btn-outline-primary">Gửi yêu cầu bảo hành</a>
+        <a asp-action="Submit" asp-route-serialNumber="@Model.SerialNumber" class="btn btn-outline-primary">Gửi yêu cầu bảo hành</a>
     </div>
 </form>
 
 @if (Model.Warranty is not null)
 {
     <div class="card mb-4">
-        <div class="card-header"><strong>Kết quả tra cứu</strong></div>
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <strong>Kết quả tra cứu hồ sơ bảo hành</strong>
+            @if (Model.IsExpired)
+            {
+                <span class="badge bg-danger">Sản phẩm đã hết hạn bảo hành</span>
+            }
+            else
+            {
+                <span class="badge bg-success">Còn hạn bảo hành</span>
+            }
+        </div>
         <div class="card-body">
-            <p class="mb-1"><strong>Số serial:</strong> @Model.Warranty.SerialNumber</p>
+            <p class="mb-1"><strong>Số serial:</strong> <code>@Model.Warranty.SerialNumber</code></p>
             <p class="mb-1">
                 <strong>Sản phẩm:</strong>
                 @(Model.Warranty.WarehouseItem?.Product.Name ?? Model.Warranty.OrderItem?.Product.Name ?? "—")
             </p>
-            <p class="mb-1"><strong>Thời hạn bảo hành:</strong> @Model.Warranty.StartDate.ToString("dd/MM/yyyy") - @Model.Warranty.EndDate.ToString("dd/MM/yyyy")</p>
+            <p class="mb-1"><strong>Ngày giao hàng:</strong> @Model.Warranty.StartDate.ToString("dd/MM/yyyy")</p>
+            <p class="mb-1"><strong>Hạn bảo hành đến:</strong> @Model.Warranty.EndDate.ToString("dd/MM/yyyy")</p>
             <p class="mb-1">
-                <strong>Trạng thái:</strong>
-                <span class="badge bg-info">@Model.Warranty.Status</span>
+                <strong>Trạng thái xử lý:</strong>
+                @switch (Model.Warranty.Status)
+                {
+                    case WarrantyStatus.Pending:
+                        <span class="badge bg-secondary">Chờ tiếp nhận (Pending)</span>
+                        break;
+                    case WarrantyStatus.Processing:
+                        <span class="badge bg-info text-dark">Đang xử lý (Processing)</span>
+                        break;
+                    case WarrantyStatus.Completed:
+                        <span class="badge bg-success">Hoàn tất (Completed)</span>
+                        break;
+                    case WarrantyStatus.Rejected:
+                        <span class="badge bg-danger">Từ chối (Rejected)</span>
+                        break;
+                }
             </p>
             @if (!string.IsNullOrWhiteSpace(Model.Warranty.Note))
             {
@@ -68,17 +98,44 @@
 }
 else if (!string.IsNullOrWhiteSpace(Model.SerialNumber))
 {
-    <div class="alert alert-warning">
-        Không tìm thấy hồ sơ bảo hành cho serial <strong>@Model.SerialNumber</strong>.
-        @if (Model.WarehouseItem is not null)
-        {
-            <span>Mặt hàng này hiện ở trạng thái: <strong>@Model.WarehouseItem.Status</strong>.</span>
-        }
-        @if (User.Identity?.IsAuthenticated == true)
-        {
-            <div class="mt-2">
-                <a asp-action="Submit" class="btn btn-sm btn-outline-primary">Gửi yêu cầu bảo hành cho sản phẩm này</a>
+    if (Model.WarehouseItem is not null && Model.IsEligibleForWarranty)
+    {
+        <div class="card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong>Thông tin bảo hành theo Serial</strong>
+                @if (Model.IsExpired)
+                {
+                    <span class="badge bg-danger">Sản phẩm đã hết hạn bảo hành</span>
+                }
+                else
+                {
+                    <span class="badge bg-success">Còn hạn bảo hành</span>
+                }
             </div>
-        }
-    </div>
+            <div class="card-body">
+                <p class="mb-1"><strong>Số serial:</strong> <code>@Model.WarehouseItem.SerialNumber</code></p>
+                <p class="mb-1"><strong>Sản phẩm:</strong> @Model.WarehouseItem.Product.Name</p>
+                <p class="mb-1"><strong>Thời hạn bảo hành mặc định:</strong> @Model.WarehouseItem.Product.WarrantyPeriod tháng</p>
+                <p class="mb-1"><strong>Ngày giao hàng:</strong> @Model.DeliveryDate?.ToString("dd/MM/yyyy")</p>
+                <p class="mb-2"><strong>Ngày hết hạn bảo hành:</strong> @Model.ExpiryDate?.ToString("dd/MM/yyyy")</p>
+
+                @if (Model.IsExpired)
+                {
+                    <div class="alert alert-warning mb-3">
+                        <strong>Cảnh báo:</strong> Sản phẩm đã hết hạn bảo hành. Bạn vẫn có thể gửi yêu cầu sửa chữa dịch vụ nếu đồng ý xác nhận ở bước tiếp theo.
+                    </div>
+                }
+
+                <a asp-action="Submit" asp-route-serialNumber="@Model.SerialNumber" class="btn btn-primary">
+                    Gửi yêu cầu bảo hành cho sản phẩm này
+                </a>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="alert alert-warning">
+            @(Model.LookupMessage ?? $"Không tìm thấy thông tin bảo hành hợp lệ cho serial {Model.SerialNumber}.")
+        </div>
+    }
 }

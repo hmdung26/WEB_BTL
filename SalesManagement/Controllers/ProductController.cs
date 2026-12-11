@@ -74,6 +74,26 @@ public class ProductController : Controller
             return Challenge();
         }
 
+        var hasPurchased = await _context.OrderItems.AnyAsync(oi =>
+            oi.ProductId == model.ProductId
+            && oi.Order.UserId == user.Id
+            && oi.Order.Status == Models.Enums.OrderStatus.Delivered);
+
+        if (!hasPurchased)
+        {
+            TempData["Error"] = "Bạn chỉ có thể đánh giá sản phẩm sau khi đã mua và nhận hàng thành công.";
+            return RedirectToAction(nameof(Details), new { id = model.ProductId });
+        }
+
+        var alreadyReviewed = await _context.ProductReviews.AnyAsync(r =>
+            r.ProductId == model.ProductId && r.UserId == user.Id);
+
+        if (alreadyReviewed)
+        {
+            TempData["Error"] = "Bạn đã đánh giá sản phẩm này rồi (mỗi tài khoản chỉ được đánh giá 1 lần cho mỗi sản phẩm).";
+            return RedirectToAction(nameof(Details), new { id = model.ProductId });
+        }
+
         var review = new ProductReview
         {
             ProductId = model.ProductId,
@@ -293,26 +313,20 @@ public class ProductController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Delete(int id)
     {
-        var product = await _context.Products
-            .Include(p => p.ProductImages)
-            .FirstOrDefaultAsync(p => p.Id == id);
-
-        if (product is null)
+        var result = await _productService.DeleteProductAsync(id);
+        if (!result.Success)
         {
-            return NotFound();
-        }
+            if (result.ErrorMessage is null)
+            {
+                return NotFound();
+            }
 
-        _fileUploadService.DeleteFile(product.ImageUrl);
-        foreach (var image in product.ProductImages)
-        {
-            _fileUploadService.DeleteFile(image.ImageUrl);
+            TempData["Error"] = result.ErrorMessage;
+            return RedirectToAction(nameof(Manage));
         }
-
-        _context.Products.Remove(product);
-        await _context.SaveChangesAsync();
 
         TempData["StatusMessage"] = "Đã xóa sản phẩm.";
-        return RedirectToAction(nameof(Index));
+        return RedirectToAction(nameof(Manage));
     }
 
     private async Task PopulateOptionsAsync(ProductFormViewModel model)

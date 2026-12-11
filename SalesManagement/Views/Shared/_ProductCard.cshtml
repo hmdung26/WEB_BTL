@@ -1,0 +1,46 @@
+@model ProductListItemViewModel
+
+<div class="product-card">
+    <a asp-controller="Product" asp-action="Details" asp-route-id="@Model.Id" class="product-img-wrap text-decoration-none">
+        @if (Model.StockQuantity > 0)
+        {
+            <span class="product-stock-pill in-stock">Còn @Model.StockQuantity</span>
+        }
+        else
+        {
+            <span class="product-stock-pill out-stock">Hết hàng</span>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(Model.ImageUrl))
+        {
+            <img src="@Model.ImageUrl" alt="@Model.Name" loading="lazy" />
+        }
+        else
+        {
+            <span class="text-muted small">Không có ảnh</span>
+        }
+    </a>
+    <div class="product-card-body">
+        <div class="product-brand">@Model.BrandName · @Model.CategoryName</div>
+        <a asp-controller="Product" asp-action="Details" asp-route-id="@Model.Id" class="product-title" title="@Model.Name">
+            @Model.Name
+        </a>
+        <div class="product-rating-row">
+            @if (Model.ReviewCount > 0)
+            {
+                <span class="text-warning">@string.Concat(Enumerable.Repeat("★", Math.Clamp((int)Math.Round(Model.AverageRating), 1, 5)))</span>
+                <span class="text-muted">(@Model.ReviewCount đánh giá)</span>
+            }
+            else
+            {
+                <span class="text-muted small">Chưa có đánh giá</span>
+            }
+        </div>
+        <div class="product-card-footer">
+            <div class="product-price">@Model.Price.ToString("N0") đ</div>
+            <a asp-controller="Product" asp-action="Details" asp-route-id="@Model.Id" class="btn-product-detail">
+                Xem chi tiết
+            </a>
+        </div>
+    </div>
+</div>

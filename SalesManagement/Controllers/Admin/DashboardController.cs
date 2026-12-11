@@ -4,7 +4,7 @@ using SalesManagement.Services.Interfaces;
 
 namespace SalesManagement.Controllers.Admin;
 
-[Authorize(Roles = "Admin,Staff")]
+[Authorize(Roles = "Admin")]
 public class DashboardController : Controller
 {
     private readonly IReportService _reportService;

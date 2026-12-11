@@ -3,99 +3,76 @@
     ViewData["Title"] = "Sản phẩm";
 }
 
-<h1 class="mb-4">Sản phẩm</h1>
-
-<div class="card mb-4">
-    <div class="card-body">
-        <form asp-action="Index" method="get" class="row g-2 align-items-end">
-            <div class="col-md-3">
-                <label class="form-label">Từ khóa</label>
-                <input name="Keyword" value="@Model.Filter.Keyword" class="form-control" placeholder="Tìm kiếm..." />
-            </div>
-            <div class="col-md-2">
-                <label class="form-label">Danh mục</label>
-                <select name="CategoryId" class="form-select" asp-items="Model.CategoryOptions">
-                    <option value="">Tất cả</option>
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label">Thương hiệu</label>
-                <select name="BrandId" class="form-select" asp-items="Model.BrandOptions">
-                    <option value="">Tất cả</option>
-                </select>
-            </div>
-            <div class="col-md-1">
-                <label class="form-label">Giá từ</label>
-                <input name="MinPrice" value="@Model.Filter.MinPrice" type="number" min="0" class="form-control" />
-            </div>
-            <div class="col-md-1">
-                <label class="form-label">Giá đến</label>
-                <input name="MaxPrice" value="@Model.Filter.MaxPrice" type="number" min="0" class="form-control" />
-            </div>
-            <div class="col-md-2">
-                <label class="form-label">Sắp xếp</label>
-                <select name="Sort" class="form-select">
-                    <option value="newest" selected="@(Model.Filter.Sort == "newest")">Mới nhất</option>
-                    <option value="price_asc" selected="@(Model.Filter.Sort == "price_asc")">Giá tăng dần</option>
-                    <option value="price_desc" selected="@(Model.Filter.Sort == "price_desc")">Giá giảm dần</option>
-                    <option value="name" selected="@(Model.Filter.Sort == "name")">Tên A-Z</option>
-                </select>
-            </div>
-            <div class="col-md-1">
-                <button type="submit" class="btn btn-primary w-100">Lọc</button>
-            </div>
-        </form>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div>
+        <h1 class="h2 fw-bold mb-1">Sản phẩm PC &amp; Linh kiện</h1>
+        <p class="text-muted mb-0">Tìm thấy <strong>@Model.TotalCount</strong> sản phẩm phù hợp</p>
     </div>
-</div>
-
-@if (User.IsInRole("Admin"))
-{
-    <div class="mb-3">
-        <a asp-action="Create" class="btn btn-success">+ Thêm sản phẩm</a>
-    </div>
-}
-
-<p class="text-muted">Tìm thấy @Model.TotalCount sản phẩm.</p>
-
-<div class="row">
-    @foreach (var product in Model.Items)
+    @if (User.IsInRole("Admin"))
     {
-        <div class="col-md-3 mb-4">
-            <div class="card h-100">
-                @if (!string.IsNullOrWhiteSpace(product.ImageUrl))
-                {
-                    <img src="@product.ImageUrl" class="card-img-top" alt="@product.Name" style="height:180px;object-fit:cover;" />
-                }
-                else
-                {
-                    <div class="card-img-top bg-light d-flex align-items-center justify-content-center" style="height:180px;">
-                        <span class="text-muted">Không có ảnh</span>
-                    </div>
-                }
-                <div class="card-body">
-                    <h5 class="card-title">@product.Name</h5>
-                    <h6 class="card-subtitle mb-2 text-muted">@product.BrandName</h6>
-                    <p class="card-text fw-bold text-danger">@product.Price.ToString("N0") đ</p>
-                    <p class="mb-1">
-                        <span class="text-warning">@string.Concat(Enumerable.Repeat("★", (int)Math.Round(product.AverageRating)))</span>
-                        <small class="text-muted">(@product.ReviewCount đánh giá)</small>
-                    </p>
-                    <p class="mb-2">
-                        @if (product.StockQuantity > 0)
-                        {
-                            <span class="badge bg-success">Còn hàng</span>
-                        }
-                        else
-                        {
-                            <span class="badge bg-secondary">Hết hàng</span>
-                        }
-                    </p>
-                    <a asp-action="Details" asp-route-id="@product.Id" class="btn btn-outline-primary btn-sm">Xem chi tiết</a>
-                </div>
-            </div>
-        </div>
+        <a asp-action="Create" class="btn btn-success rounded-pill px-3">+ Thêm sản phẩm</a>
     }
 </div>
+
+<div class="filter-card p-3 p-md-4 mb-4">
+    <form asp-action="Index" method="get" class="row g-3 align-items-end">
+        <div class="col-12 col-md-4">
+            <label class="form-label small fw-semibold text-muted">Từ khóa</label>
+            <input name="Keyword" value="@Model.Filter.Keyword" class="form-control" placeholder="Tìm CPU, VGA, PC Gaming..." />
+        </div>
+        <div class="col-6 col-md-4">
+            <label class="form-label small fw-semibold text-muted">Danh mục</label>
+            <select name="CategoryId" class="form-select" asp-items="Model.CategoryOptions">
+                <option value="">Tất cả danh mục</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-4">
+            <label class="form-label small fw-semibold text-muted">Thương hiệu</label>
+            <select name="BrandId" class="form-select" asp-items="Model.BrandOptions">
+                <option value="">Tất cả thương hiệu</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-3">
+            <label class="form-label small fw-semibold text-muted">Giá từ (VNĐ)</label>
+            <input name="MinPrice" value="@Model.Filter.MinPrice" type="number" min="0" step="100000" class="form-control" placeholder="0" />
+        </div>
+        <div class="col-6 col-md-3">
+            <label class="form-label small fw-semibold text-muted">Giá đến (VNĐ)</label>
+            <input name="MaxPrice" value="@Model.Filter.MaxPrice" type="number" min="0" step="100000" class="form-control" placeholder="50,000,000" />
+        </div>
+        <div class="col-12 col-md-3">
+            <label class="form-label small fw-semibold text-muted">Sắp xếp</label>
+            <select name="Sort" class="form-select">
+                <option value="newest" selected="@(Model.Filter.Sort == "newest")">Mới nhất</option>
+                <option value="price_asc" selected="@(Model.Filter.Sort == "price_asc")">Giá tăng dần</option>
+                <option value="price_desc" selected="@(Model.Filter.Sort == "price_desc")">Giá giảm dần</option>
+                <option value="name" selected="@(Model.Filter.Sort == "name")">Tên A-Z</option>
+            </select>
+        </div>
+        <div class="col-12 col-md-3 d-flex gap-2">
+            <button type="submit" class="btn btn-primary flex-grow-1">Áp dụng lọc</button>
+            <a asp-action="Index" class="btn btn-outline-secondary">Đặt lại</a>
+        </div>
+    </form>
+</div>
+
+@if (Model.Items.Any())
+{
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4 mb-4">
+        @foreach (var product in Model.Items)
+        {
+            <div class="col">
+                <partial name="_ProductCard" model="product" />
+            </div>
+        }
+    </div>
+}
+else
+{
+    <div class="bg-white border rounded-4 p-5 text-center text-muted mb-4">
+        Không tìm thấy sản phẩm nào khớp với bộ lọc hiện tại.
+    </div>
+}
 
 @if (Model.TotalPages > 1)
 {

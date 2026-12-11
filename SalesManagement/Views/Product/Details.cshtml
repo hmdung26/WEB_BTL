@@ -18,8 +18,16 @@
     </div>
 }
 
-<div class="row">
-    <div class="col-md-6">
+<nav aria-label="breadcrumb" class="mb-3">
+    <ol class="breadcrumb mb-0 small">
+        <li class="breadcrumb-item"><a asp-controller="Home" asp-action="Index" class="text-decoration-none">Trang chủ</a></li>
+        <li class="breadcrumb-item"><a asp-controller="Product" asp-action="Index" class="text-decoration-none">Sản phẩm</a></li>
+        <li class="breadcrumb-item active" aria-current="page">@Model.Name</li>
+    </ol>
+</nav>
+
+<div class="row g-4 align-items-start">
+    <div class="col-lg-5">
         @if (Model.ImageUrls.Any())
         {
             <div id="productCarousel" class="carousel slide" data-bs-ride="carousel">
@@ -27,91 +35,115 @@
                     @for (var i = 0; i < Model.ImageUrls.Count; i++)
                     {
                         <div class="carousel-item @(i == 0 ? "active" : "")">
-                            <img src="@Model.ImageUrls[i]" class="d-block w-100" alt="@Model.Name" style="height:400px;object-fit:cover;" />
+                            <div class="product-gallery-box">
+                                <img src="@Model.ImageUrls[i]" alt="@Model.Name" />
+                            </div>
                         </div>
                     }
                 </div>
                 @if (Model.ImageUrls.Count > 1)
                 {
                     <button class="carousel-control-prev" type="button" data-bs-target="#productCarousel" data-bs-slide="prev">
-                        <span class="carousel-control-prev-icon"></span>
+                        <span class="carousel-control-prev-icon bg-dark rounded-circle p-2"></span>
                     </button>
                     <button class="carousel-control-next" type="button" data-bs-target="#productCarousel" data-bs-slide="next">
-                        <span class="carousel-control-next-icon"></span>
+                        <span class="carousel-control-next-icon bg-dark rounded-circle p-2"></span>
                     </button>
                 }
             </div>
         }
         else
         {
-            <div class="bg-light d-flex align-items-center justify-content-center" style="height:400px;">
+            <div class="product-gallery-box">
                 <span class="text-muted">Không có ảnh</span>
             </div>
         }
     </div>
-    <div class="col-md-6">
-        <h1>@Model.Name</h1>
-        <p class="text-muted mb-2">Thương hiệu: @Model.BrandName · Danh mục: @Model.CategoryName</p>
-        <h2 class="text-danger mb-3">@Model.Price.ToString("N0") đ</h2>
 
-        <p class="mb-2">
-            <span class="text-warning fs-5">@string.Concat(Enumerable.Repeat("★", (int)Math.Round(Model.AverageRating)))</span>
-            <span class="text-muted">@Model.AverageRating.ToString("0.0") / 5 (@Model.ReviewCount đánh giá)</span>
-        </p>
+    <div class="col-lg-7">
+        <div class="product-info-card">
+            <div class="product-brand mb-2">@Model.BrandName · @Model.CategoryName</div>
+            <h1 class="h2 fw-bold mb-3">@Model.Name</h1>
 
-        <p class="mb-2">
+            <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+                <div class="fs-2 fw-bold text-danger" style="font-variant-numeric: tabular-nums;">@Model.Price.ToString("N0") đ</div>
+                <div class="d-flex align-items-center gap-1">
+                    @if (Model.ReviewCount > 0)
+                    {
+                        <span class="text-warning fs-5">@string.Concat(Enumerable.Repeat("★", Math.Clamp((int)Math.Round(Model.AverageRating), 1, 5)))</span>
+                        <span class="text-muted small">@Model.AverageRating.ToString("0.0") / 5 (@Model.ReviewCount đánh giá)</span>
+                    }
+                    else
+                    {
+                        <span class="text-muted small">Chưa có đánh giá</span>
+                    }
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 mb-4">
+                @if (Model.StockQuantity > 0)
+                {
+                    <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-2">
+                        Còn hàng (@Model.StockQuantity sản phẩm)
+                    </span>
+                }
+                else
+                {
+                    <span class="badge rounded-pill bg-secondary-subtle text-secondary px-3 py-2">Hết hàng</span>
+                }
+                <span class="badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle px-3 py-2">
+                    Bảo hành chính hãng @Model.WarrantyPeriod tháng
+                </span>
+            </div>
+
             @if (Model.StockQuantity > 0)
             {
-                <span class="badge bg-success">Còn hàng (@Model.StockQuantity)</span>
+                <form asp-controller="Cart" asp-action="Add" method="post" class="d-flex flex-wrap align-items-center gap-2 mb-4 pb-4 border-bottom">
+                    <input type="hidden" name="productId" value="@Model.Id" />
+                    <label class="small fw-semibold text-muted me-1">Số lượng:</label>
+                    <input type="number" name="quantity" value="1" min="1" max="@Model.StockQuantity" class="form-control" style="max-width:90px;" />
+                    <button type="submit" class="btn btn-primary px-4 rounded-3">Thêm vào giỏ hàng</button>
+                </form>
             }
-            else
+
+            @if (!string.IsNullOrWhiteSpace(Model.Description))
             {
-                <span class="badge bg-secondary">Hết hàng</span>
+                <h5 class="fw-bold mb-2">Mô tả sản phẩm</h5>
+                <p class="text-secondary mb-4">@Model.Description</p>
             }
-            <span class="badge bg-info">Bảo hành @Model.WarrantyPeriod tháng</span>
-        </p>
 
-        @if (Model.StockQuantity > 0)
-        {
-            <form asp-controller="Cart" asp-action="Add" method="post" class="d-flex align-items-center gap-2 mt-3">
-                <input type="hidden" name="productId" value="@Model.Id" />
-                <input type="number" name="quantity" value="1" min="1" max="@Model.StockQuantity" class="form-control" style="max-width:80px;" />
-                <button type="submit" class="btn btn-primary">Thêm vào giỏ hàng</button>
-            </form>
-        }
+            @if (!string.IsNullOrWhiteSpace(Model.Specifications))
+            {
+                <h5 class="fw-bold mb-2">Thông số kỹ thuật</h5>
+                <pre class="product-specs-box">@Model.Specifications</pre>
+            }
 
-        @if (!string.IsNullOrWhiteSpace(Model.Description))
-        {
-            <h5 class="mt-4">Mô tả</h5>
-            <p>@Model.Description</p>
-        }
-
-        @if (!string.IsNullOrWhiteSpace(Model.Specifications))
-        {
-            <h5>Thông số kỹ thuật</h5>
-            <pre class="border p-3 bg-light" style="white-space:pre-wrap;">@Model.Specifications</pre>
-        }
+            @if (User.IsInRole("Admin"))
+            {
+                <div class="mt-4 pt-3 border-top">
+                    <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-outline-secondary btn-sm">Sửa sản phẩm</a>
+                </div>
+            }
+        </div>
     </div>
 </div>
 
-<hr class="my-5" />
+<div class="row mt-5">
+    <div class="col-lg-8">
+        <div class="bg-white border rounded-4 p-4 shadow-sm">
+            <h3 class="h4 fw-bold mb-4">Đánh giá sản phẩm (@Model.ReviewCount)</h3>
 
-<div class="row">
-    <div class="col-md-8">
-        <h3>Đánh giá sản phẩm (@Model.ReviewCount)</h3>
-
-        @if (User.Identity?.IsAuthenticated == true)
-        {
-            @if (Model.CanReview)
+            @if (User.Identity?.IsAuthenticated == true)
             {
-                <div class="card mb-4">
-                    <div class="card-body">
-                        <h5>Viết đánh giá</h5>
+                @if (Model.CanReview)
+                {
+                    <div class="bg-light border rounded-3 p-3 mb-4">
+                        <h5 class="h6 fw-bold mb-3">Viết đánh giá của bạn</h5>
                         <form asp-action="Review" method="post">
                             <input type="hidden" name="ProductId" value="@Model.Id" />
                             <div class="mb-3">
-                                <label class="form-label">Số sao</label>
-                                <select name="Rating" class="form-select" style="max-width:200px;">
+                                <label class="form-label small fw-semibold">Số sao</label>
+                                <select name="Rating" class="form-select" style="max-width:220px;">
                                     <option value="5">5 - Tuyệt vời</option>
                                     <option value="4">4 - Tốt</option>
                                     <option value="3">3 - Bình thường</option>
@@ -120,61 +152,60 @@
                                 </select>
                             </div>
                             <div class="mb-3">
-                                <label class="form-label">Bình luận</label>
-                                <textarea name="Comment" class="form-control" rows="3"></textarea>
+                                <label class="form-label small fw-semibold">Bình luận</label>
+                                <textarea name="Comment" class="form-control" rows="3" placeholder="Chia sẻ trải nghiệm thực tế của bạn..."></textarea>
                             </div>
                             <button type="submit" class="btn btn-primary">Gửi đánh giá</button>
                         </form>
                     </div>
+                }
+                else if (Model.HasReviewed)
+                {
+                    <p class="text-muted mb-4">Bạn đã đánh giá sản phẩm này.</p>
+                }
+                else
+                {
+                    <p class="text-muted mb-4">Bạn chỉ có thể đánh giá sau khi mua và nhận hàng.</p>
+                }
+            }
+            else
+            {
+                <p class="text-muted mb-4"><a asp-controller="Account" asp-action="Login">Đăng nhập</a> để đánh giá sản phẩm.</p>
+            }
+
+            @if (Model.Reviews.Any())
+            {
+                <div class="d-flex flex-column gap-3">
+                    @foreach (var review in Model.Reviews)
+                    {
+                        <div class="border rounded-3 p-3">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <strong>@review.UserName</strong>
+                                    <span class="text-warning ms-2">@string.Concat(Enumerable.Repeat("★", review.Rating))</span>
+                                </div>
+                                <small class="text-muted">@review.CreatedAt.ToString("dd/MM/yyyy")</small>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(review.Comment))
+                            {
+                                <p class="mb-1 mt-2 text-secondary">@review.Comment</p>
+                            }
+                            @if (User.IsInRole("Admin"))
+                            {
+                                <form asp-controller="ProductReview" asp-action="Delete" method="post" class="mt-2">
+                                    <input type="hidden" name="id" value="@review.Id" />
+                                    <input type="hidden" name="productId" value="@Model.Id" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('Xóa đánh giá này?')">Xóa</button>
+                                </form>
+                            }
+                        </div>
+                    }
                 </div>
             }
             else
             {
-                <p class="text-muted">Bạn chỉ có thể đánh giá sau khi mua và nhận hàng.</p>
+                <p class="text-muted mb-0">Chưa có đánh giá nào.</p>
             }
-        }
-        else
-        {
-            <p class="text-muted"><a asp-controller="Account" asp-action="Login">Đăng nhập</a> để đánh giá sản phẩm.</p>
-        }
-
-        @if (Model.Reviews.Any())
-        {
-            @foreach (var review in Model.Reviews)
-            {
-                <div class="border rounded p-3 mb-3">
-                    <div class="d-flex justify-content-between">
-                        <div>
-                            <strong>@review.UserName</strong>
-                            <span class="text-warning ms-2">@string.Concat(Enumerable.Repeat("★", review.Rating))</span>
-                        </div>
-                        <small class="text-muted">@review.CreatedAt.ToString("dd/MM/yyyy")</small>
-                    </div>
-                    @if (!string.IsNullOrWhiteSpace(review.Comment))
-                    {
-                        <p class="mb-1 mt-2">@review.Comment</p>
-                    }
-                    @if (User.IsInRole("Admin"))
-                    {
-                        <form asp-controller="ProductReview" asp-action="Delete" method="post" class="mt-2">
-                            <input type="hidden" name="id" value="@review.Id" />
-                            <input type="hidden" name="productId" value="@Model.Id" />
-                            <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('Xóa đánh giá này?')">Xóa</button>
-                        </form>
-                    }
-                </div>
-            }
-        }
-        else
-        {
-            <p class="text-muted">Chưa có đánh giá nào.</p>
-        }
+        </div>
     </div>
 </div>
-
-@if (User.IsInRole("Admin"))
-{
-    <div class="mt-3">
-        <a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-outline-secondary btn-sm">Sửa sản phẩm</a>
-    </div>
-}

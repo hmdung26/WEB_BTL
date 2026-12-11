@@ -160,7 +160,7 @@ public class CartService : ICartService
 
     private async Task<Models.Promotion?> GetValidPromotionAsync(string code)
     {
-        var now = DateTime.UtcNow;
+        var now = DateTime.Now;
         var promo = await _context.Promotions
             .FirstOrDefaultAsync(p => p.Code == code && p.Active);
 

@@ -39,8 +39,9 @@ public class WarehouseController : Controller
 
         if (!string.IsNullOrWhiteSpace(keyword))
         {
+            var kw = keyword.Trim();
             query = query.Where(w =>
-                w.SerialNumber.Contains(keyword) || w.Barcode.Contains(keyword) || w.ShelfLocation!.Contains(keyword));
+                w.SerialNumber.Contains(kw) || w.Barcode.Contains(kw) || (w.ShelfLocation != null && w.ShelfLocation.Contains(kw)));
         }
 
         var items = await query
@@ -83,16 +84,23 @@ public class WarehouseController : Controller
             return View(model);
         }
 
-        var barcodeExists = await _context.WarehouseItems.AnyAsync(w => w.Barcode == model.Barcode);
-        if (barcodeExists)
+        model.Barcode = model.Barcode.Trim();
+        model.SerialNumber = model.SerialNumber.Trim();
+
+        if (await _context.WarehouseItems.AnyAsync(w => w.Barcode == model.Barcode))
         {
-            ModelState.AddModelError(nameof(model.Barcode), "Mã vạch đã tồn tại.");
+            ModelState.AddModelError(nameof(model.Barcode), "Mã vạch đã tồn tại trong kho.");
         }
 
-        var serialExists = await _context.WarehouseItems.AnyAsync(w => w.SerialNumber == model.SerialNumber);
-        if (serialExists)
+        if (await _context.WarehouseItems.AnyAsync(w => w.SerialNumber == model.SerialNumber))
         {
-            ModelState.AddModelError(nameof(model.SerialNumber), "Số serial đã tồn tại.");
+            ModelState.AddModelError(nameof(model.SerialNumber), "Số serial đã tồn tại trong kho.");
+        }
+
+        var product = await _context.Products.FirstOrDefaultAsync(p => p.Id == model.ProductId);
+        if (product is null)
+        {
+            ModelState.AddModelError(nameof(model.ProductId), "Sản phẩm không tồn tại.");
         }
 
         if (!ModelState.IsValid)
@@ -100,20 +108,36 @@ public class WarehouseController : Controller
             return View(model);
         }
 
-        _context.WarehouseItems.Add(new WarehouseItem
+        using var transaction = await _context.Database.BeginTransactionAsync();
+        try
         {
-            Barcode = model.Barcode,
-            SerialNumber = model.SerialNumber,
-            ShelfLocation = model.ShelfLocation,
-            Status = model.Status,
-            ProductId = model.ProductId,
-            LastUpdated = DateTime.UtcNow
-        });
+            _context.WarehouseItems.Add(new WarehouseItem
+            {
+                Barcode = model.Barcode,
+                SerialNumber = model.SerialNumber,
+                ShelfLocation = model.ShelfLocation?.Trim(),
+                Status = model.Status,
+                ProductId = model.ProductId,
+                LastUpdated = DateTime.Now
+            });
 
-        await _context.SaveChangesAsync();
+            if (model.Status == WarehouseItemStatus.Available)
+            {
+                product!.StockQuantity += 1;
+            }
 
-        TempData["StatusMessage"] = "Thêm đơn vị hàng vào kho thành công.";
-        return RedirectToAction(nameof(Index));
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            TempData["StatusMessage"] = "Thêm đơn vị hàng vào kho thành công.";
+            return RedirectToAction(nameof(Index));
+        }
+        catch (DbUpdateException)
+        {
+            await transaction.RollbackAsync();
+            ModelState.AddModelError(nameof(model.SerialNumber), "Số serial hoặc mã vạch bị trùng lặp trong hệ thống.");
+            return View(model);
+        }
     }
 
     [HttpGet]
@@ -156,16 +180,22 @@ public class WarehouseController : Controller
             return View(model);
         }
 
-        var barcodeExists = await _context.WarehouseItems.AnyAsync(w => w.Barcode == model.Barcode && w.Id != id);
-        if (barcodeExists)
+        model.Barcode = model.Barcode.Trim();
+        model.SerialNumber = model.SerialNumber.Trim();
+
+        if (await _context.WarehouseItems.AnyAsync(w => w.Barcode == model.Barcode && w.Id != id))
         {
-            ModelState.AddModelError(nameof(model.Barcode), "Mã vạch đã tồn tại.");
+            ModelState.AddModelError(nameof(model.Barcode), "Mã vạch đã tồn tại trong kho.");
         }
 
-        var serialExists = await _context.WarehouseItems.AnyAsync(w => w.SerialNumber == model.SerialNumber && w.Id != id);
-        if (serialExists)
+        if (await _context.WarehouseItems.AnyAsync(w => w.SerialNumber == model.SerialNumber && w.Id != id))
         {
-            ModelState.AddModelError(nameof(model.SerialNumber), "Số serial đã tồn tại.");
+            ModelState.AddModelError(nameof(model.SerialNumber), "Số serial đã tồn tại trong kho.");
+        }
+
+        if (item.OrderId.HasValue && (model.ProductId != item.ProductId || model.Status != item.Status))
+        {
+            ModelState.AddModelError(string.Empty, "Không thể đổi sản phẩm hoặc trạng thái của serial đã gắn với đơn hàng.");
         }
 
         if (!ModelState.IsValid)
@@ -173,17 +203,51 @@ public class WarehouseController : Controller
             return View(model);
         }
 
-        item.Barcode = model.Barcode;
-        item.SerialNumber = model.SerialNumber;
-        item.ShelfLocation = model.ShelfLocation;
-        item.Status = model.Status;
-        item.ProductId = model.ProductId;
-        item.LastUpdated = DateTime.UtcNow;
+        using var transaction = await _context.Database.BeginTransactionAsync();
+        try
+        {
+            var oldProductId = item.ProductId;
+            var oldStatus = item.Status;
 
-        await _context.SaveChangesAsync();
+            if (oldStatus == WarehouseItemStatus.Available &&
+                (model.Status != WarehouseItemStatus.Available || model.ProductId != oldProductId))
+            {
+                var oldProduct = await _context.Products.FirstOrDefaultAsync(p => p.Id == oldProductId);
+                if (oldProduct is not null)
+                {
+                    oldProduct.StockQuantity = Math.Max(0, oldProduct.StockQuantity - 1);
+                }
+            }
 
-        TempData["StatusMessage"] = "Cập nhật đơn vị hàng thành công.";
-        return RedirectToAction(nameof(Index));
+            if (model.Status == WarehouseItemStatus.Available &&
+                (oldStatus != WarehouseItemStatus.Available || model.ProductId != oldProductId))
+            {
+                var newProduct = await _context.Products.FirstOrDefaultAsync(p => p.Id == model.ProductId);
+                if (newProduct is not null)
+                {
+                    newProduct.StockQuantity += 1;
+                }
+            }
+
+            item.Barcode = model.Barcode;
+            item.SerialNumber = model.SerialNumber;
+            item.ShelfLocation = model.ShelfLocation?.Trim();
+            item.Status = model.Status;
+            item.ProductId = model.ProductId;
+            item.LastUpdated = DateTime.Now;
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            TempData["StatusMessage"] = "Cập nhật đơn vị hàng thành công.";
+            return RedirectToAction(nameof(Index));
+        }
+        catch (DbUpdateException)
+        {
+            await transaction.RollbackAsync();
+            ModelState.AddModelError(nameof(model.SerialNumber), "Số serial hoặc mã vạch bị trùng lặp trong hệ thống.");
+            return View(model);
+        }
     }
 
     [HttpPost]
@@ -196,22 +260,50 @@ public class WarehouseController : Controller
             return NotFound();
         }
 
-        item.Status = status;
-        if (!string.IsNullOrWhiteSpace(shelfLocation))
+        if (item.OrderId.HasValue)
         {
-            item.ShelfLocation = shelfLocation;
+            TempData["Error"] = "Không thể thay đổi trạng thái trực tiếp của đơn vị hàng đang gắn với đơn hàng (hãy xử lý qua quản lý đơn hàng).";
+            return RedirectToAction(nameof(Index));
         }
 
-        // Releasing a reserved item detaches it from its order.
-        if (status == WarehouseItemStatus.Available && item.OrderId.HasValue)
+        using var transaction = await _context.Database.BeginTransactionAsync();
+        try
         {
-            item.OrderId = null;
+            var oldStatus = item.Status;
+            if (oldStatus != status)
+            {
+                var product = await _context.Products.FirstOrDefaultAsync(p => p.Id == item.ProductId);
+                if (product is not null)
+                {
+                    if (oldStatus != WarehouseItemStatus.Available && status == WarehouseItemStatus.Available)
+                    {
+                        product.StockQuantity += 1;
+                    }
+                    else if (oldStatus == WarehouseItemStatus.Available && status != WarehouseItemStatus.Available)
+                    {
+                        product.StockQuantity = Math.Max(0, product.StockQuantity - 1);
+                    }
+                }
+            }
+
+            item.Status = status;
+            if (!string.IsNullOrWhiteSpace(shelfLocation))
+            {
+                item.ShelfLocation = shelfLocation.Trim();
+            }
+
+            item.LastUpdated = DateTime.Now;
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            TempData["StatusMessage"] = $"Đã cập nhật trạng thái cho serial {item.SerialNumber}.";
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            TempData["Error"] = "Có lỗi khi cập nhật trạng thái kho.";
         }
 
-        item.LastUpdated = DateTime.UtcNow;
-        await _context.SaveChangesAsync();
-
-        TempData["StatusMessage"] = $"Đã cập nhật trạng thái cho serial {item.SerialNumber}.";
         return RedirectToAction(nameof(Index));
     }
 
@@ -225,10 +317,36 @@ public class WarehouseController : Controller
             return NotFound();
         }
 
-        _context.WarehouseItems.Remove(item);
-        await _context.SaveChangesAsync();
+        if (item.OrderId.HasValue)
+        {
+            TempData["Error"] = "Không thể xóa đơn vị hàng đã gắn với đơn hàng.";
+            return RedirectToAction(nameof(Index));
+        }
 
-        TempData["StatusMessage"] = "Đã xóa đơn vị hàng khỏi kho.";
+        using var transaction = await _context.Database.BeginTransactionAsync();
+        try
+        {
+            if (item.Status == WarehouseItemStatus.Available)
+            {
+                var product = await _context.Products.FirstOrDefaultAsync(p => p.Id == item.ProductId);
+                if (product is not null)
+                {
+                    product.StockQuantity = Math.Max(0, product.StockQuantity - 1);
+                }
+            }
+
+            _context.WarehouseItems.Remove(item);
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            TempData["StatusMessage"] = "Đã xóa đơn vị hàng khỏi kho.";
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            TempData["Error"] = "Không thể xóa đơn vị hàng khỏi kho.";
+        }
+
         return RedirectToAction(nameof(Index));
     }
 

@@ -5,6 +5,6 @@ public enum WarehouseItemStatus
     Available,
     Reserved,
     Sold,
-    Damaged,
-    Warranty
+    Defective,
+    UnderWarranty
 }

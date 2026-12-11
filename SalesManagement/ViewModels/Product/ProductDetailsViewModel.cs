@@ -17,4 +17,5 @@ public class ProductDetailsViewModel
     public double AverageRating { get; set; }
     public int ReviewCount { get; set; }
     public bool CanReview { get; set; }
+    public bool HasReviewed { get; set; }
 }

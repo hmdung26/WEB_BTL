@@ -76,11 +76,10 @@ public class AiController : Controller
             .Take(20)
             .ToListAsync();
 
-        var catalog = string.Join("; ",
-            products.Select(p => $"{p.Name} ({p.Brand.Name}, {p.Category.Name}) - {p.Price:N0} đ, còn {p.StockQuantity}"));
+        var catalog = string.Join("\n",
+            products.Select(p => $"- {p.Name} ({p.Brand.Name}, {p.Category.Name}) | Giá: {p.Price:N0} đ | Tồn kho: {p.StockQuantity} | Thông số: {p.Specifications ?? "Đang cập nhật"}"));
 
-        return $@"Bạn là trợ lý tư vấn sản phẩm của một cửa hàng bán hàng. Trả lời bằng tiếng Việt, ngắn gọn, thân thiện.
-Danh sách sản phẩm hiện có (tối đa 20 mục):
+        return $@"Danh sách PC và linh kiện máy tính hiện có tại cửa hàng T17PC (tối đa 20 mục):
 {catalog}
 
 Câu hỏi của khách hàng: {question}";
@@ -93,7 +92,9 @@ Câu hỏi của khách hàng: {question}";
     public async Task<IActionResult> Report()
     {
         var prompt = await _reportService.BuildReportPromptAsync();
-        var report = await _ai.GenerateAsync(prompt);
+        var report = await _ai.GenerateAsync(
+            prompt,
+            "Bạn là chuyên gia phân tích dữ liệu kinh doanh cho cửa hàng bán PC và linh kiện máy tính T17PC. Trả lời bằng tiếng Việt ngắn gọn, rõ ràng.");
         ViewBag.Report = report;
         return View();
     }

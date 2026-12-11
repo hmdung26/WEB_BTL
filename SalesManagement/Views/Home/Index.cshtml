@@ -5,32 +5,29 @@
 
 @if (Model.Banners.Any())
 {
-    <div id="homeCarousel" class="carousel slide mb-4" data-bs-ride="carousel">
+    <div id="homeCarousel" class="carousel slide hero-carousel mb-4" data-bs-ride="carousel">
         <div class="carousel-inner">
             @for (var i = 0; i < Model.Banners.Count; i++)
             {
                 var banner = Model.Banners[i];
-                <div class="carousel-item @(i == 0 ? "active" : "")" style="height:300px;">
+                <div class="carousel-item @(i == 0 ? "active" : "") hero-slide">
                     @if (!string.IsNullOrWhiteSpace(banner.ImageUrl))
                     {
-                        <img src="@banner.ImageUrl" class="d-block w-100" style="height:300px;object-fit:cover;" alt="@banner.Title" />
+                        <img src="@banner.ImageUrl" alt="@banner.Title" />
                     }
-                    else
-                    {
-                        <div class="d-block w-100 bg-primary text-white d-flex align-items-center justify-content-center" style="height:300px;">
+                    <div class="hero-overlay">
+                        <div class="hero-content">
                             <h2>@banner.Title</h2>
-                        </div>
-                    }
-                    @if (!string.IsNullOrWhiteSpace(banner.LinkUrl))
-                    {
-                        <a href="@banner.LinkUrl" class="carousel-caption text-decoration-none">
-                            <h3>@banner.Title</h3>
                             @if (!string.IsNullOrWhiteSpace(banner.Subtitle))
                             {
                                 <p>@banner.Subtitle</p>
                             }
-                        </a>
-                    }
+                            @if (!string.IsNullOrWhiteSpace(banner.LinkUrl))
+                            {
+                                <a href="@banner.LinkUrl" class="btn btn-primary rounded-pill px-4">Khám phá ngay</a>
+                            }
+                        </div>
+                    </div>
                 </div>
             }
         </div>
@@ -46,98 +43,87 @@
     </div>
 }
 
-<div class="text-center py-4">
-    <h1 class="display-4">Chào mừng đến với T17PC</h1>
-    <p class="lead">Hệ thống quản lý bán hàng</p>
+<div class="store-intro mb-5">
+    <div class="d-flex flex-column flex-lg-row align-items-lg-center justify-content-between gap-3">
+        <div>
+            <h1 class="h2 fw-bold mb-1">Chào mừng đến với T17PC</h1>
+            <p class="text-muted mb-0">Chuyên PC Gaming, Workstation &amp; Linh kiện máy tính chính hãng</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <span class="trust-pill">✓ Chính hãng 100%</span>
+            <span class="trust-pill">✓ Bảo hành Serial điện tử</span>
+            <span class="trust-pill">✓ Tư vấn cấu hình AI</span>
+        </div>
+    </div>
 </div>
 
 @if (Model.NewestProducts.Any())
 {
-    <h3 class="mb-3">Sản phẩm mới</h3>
-    <div class="row">
-        @foreach (var product in Model.NewestProducts)
-        {
-            <div class="col-md-3 mb-4">
-                <div class="card h-100">
-                    @if (!string.IsNullOrWhiteSpace(product.ImageUrl))
-                    {
-                        <img src="@product.ImageUrl" class="card-img-top" alt="@product.Name" style="height:160px;object-fit:cover;" />
-                    }
-                    <div class="card-body">
-                        <h5 class="card-title">@product.Name</h5>
-                        <h6 class="card-subtitle mb-2 text-muted">@product.BrandName</h6>
-                        <p class="card-text fw-bold text-danger">@product.Price.ToString("N0") đ</p>
-                        <a asp-controller="Product" asp-action="Details" asp-route-id="@product.Id" class="btn btn-outline-primary btn-sm">Xem chi tiết</a>
-                    </div>
-                </div>
+    <section class="mb-5">
+        <div class="section-header">
+            <div class="section-title-group">
+                <span class="section-accent"></span>
+                <h2 class="section-title">Sản phẩm mới</h2>
             </div>
-        }
-    </div>
+            <a asp-controller="Product" asp-action="Index" class="section-link">Xem tất cả →</a>
+        </div>
+        <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4">
+            @foreach (var product in Model.NewestProducts)
+            {
+                <div class="col">
+                    <partial name="_ProductCard" model="product" />
+                </div>
+            }
+        </div>
+    </section>
 }
 
 @if (Model.TopRatedProducts.Any())
 {
-    <h3 class="mb-3 mt-4">Đánh giá cao nhất</h3>
-    <div class="row">
-        @foreach (var product in Model.TopRatedProducts)
-        {
-            <div class="col-md-3 mb-4">
-                <div class="card h-100">
-                    @if (!string.IsNullOrWhiteSpace(product.ImageUrl))
-                    {
-                        <img src="@product.ImageUrl" class="card-img-top" alt="@product.Name" style="height:160px;object-fit:cover;" />
-                    }
-                    else
-                    {
-                        <div class="card-img-top bg-light d-flex align-items-center justify-content-center" style="height:160px;">
-                            <span class="text-muted">Không có ảnh</span>
-                        </div>
-                    }
-                    <div class="card-body">
-                        <h5 class="card-title">@product.Name</h5>
-                        <p class="text-warning">@string.Concat(Enumerable.Repeat("★", (int)Math.Round(product.AverageRating)))</p>
-                        <p class="card-text fw-bold text-danger">@product.Price.ToString("N0") đ</p>
-                        <a asp-controller="Product" asp-action="Details" asp-route-id="@product.Id" class="btn btn-outline-primary btn-sm">Xem chi tiết</a>
-                    </div>
-                </div>
+    <section class="mb-5">
+        <div class="section-header">
+            <div class="section-title-group">
+                <span class="section-accent"></span>
+                <h2 class="section-title">Đánh giá cao nhất</h2>
             </div>
-        }
-    </div>
+            <a asp-controller="Product" asp-action="Index" class="section-link">Xem tất cả →</a>
+        </div>
+        <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4">
+            @foreach (var product in Model.TopRatedProducts)
+            {
+                <div class="col">
+                    <partial name="_ProductCard" model="product" />
+                </div>
+            }
+        </div>
+    </section>
 }
 
 @if (Model.CategorySections.Any())
 {
-    <h3 class="mb-3 mt-4">Sản phẩm theo danh mục</h3>
-    foreach (var catSection in Model.CategorySections)
-    {
-        <div class="d-flex justify-content-between align-items-center mb-2">
-            <h5 class="mb-0">@catSection.Name</h5>
-            <a asp-controller="Product" asp-action="Index" asp-route-categoryId="@catSection.CategoryId" class="text-decoration-none">Xem tất cả</a>
+    <section class="mb-4">
+        <div class="section-header mb-4">
+            <div class="section-title-group">
+                <span class="section-accent"></span>
+                <h2 class="section-title">Sản phẩm theo danh mục</h2>
+            </div>
         </div>
-        <div class="row mb-4">
-            @foreach (var product in catSection.Products)
-            {
-                <div class="col-md-3 mb-3">
-                    <div class="card h-100">
-                        @if (!string.IsNullOrWhiteSpace(product.ImageUrl))
-                        {
-                            <img src="@product.ImageUrl" class="card-img-top" alt="@product.Name" style="height:160px;object-fit:cover;" />
-                        }
-                        else
-                        {
-                            <div class="card-img-top bg-light d-flex align-items-center justify-content-center" style="height:160px;">
-                                <span class="text-muted">Không có ảnh</span>
-                            </div>
-                        }
-                        <div class="card-body">
-                            <h6 class="card-title">@product.Name</h6>
-                            <p class="card-text fw-bold text-danger mb-1">@product.Price.ToString("N0") đ</p>
-                            <p class="text-warning mb-2">@string.Concat(Enumerable.Repeat("★", (int)Math.Round(product.AverageRating)))</p>
-                            <a asp-controller="Product" asp-action="Details" asp-route-id="@product.Id" class="btn btn-outline-primary btn-sm">Xem chi tiết</a>
-                        </div>
-                    </div>
+        @foreach (var catSection in Model.CategorySections)
+        {
+            <div class="mb-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h3 class="h5 fw-semibold mb-0">@catSection.Name</h3>
+                    <a asp-controller="Product" asp-action="Index" asp-route-categoryId="@catSection.CategoryId" class="section-link">Xem tất cả →</a>
                 </div>
-            }
-        </div>
-    }
+                <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-4">
+                    @foreach (var product in catSection.Products)
+                    {
+                        <div class="col">
+                            <partial name="_ProductCard" model="product" />
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </section>
 }

@@ -15,8 +15,9 @@
     <div class="col-md-3 col-sm-6">
         <div class="card h-100">
             <div class="card-body">
-                <div class="text-muted small">Tổng doanh thu</div>
+                <div class="text-muted small">Tổng doanh thu (Đã giao)</div>
                 <div class="fs-4 fw-bold">@Model.TotalRevenue.ToString("N0") đ</div>
+                <div class="small text-muted">Chỉ tính đơn đã giao</div>
             </div>
         </div>
     </div>
@@ -123,6 +124,7 @@
                                         case OrderStatus.Shipped: <span class="badge bg-primary">Giao</span> break;
                                         case OrderStatus.Delivered: <span class="badge bg-success">Đã giao</span> break;
                                         case OrderStatus.Cancelled: <span class="badge bg-danger">Hủy</span> break;
+                                        case OrderStatus.Returned: <span class="badge bg-warning text-dark">Hoàn trả</span> break;
                                     }
                                 </td>
                             </tr>

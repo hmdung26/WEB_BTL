@@ -7,6 +7,9 @@ namespace SalesManagement.Services.Implementations;
 
 public class GeminiAiService : IGeminiAiService
 {
+    private const string DefaultSystemPrompt =
+        "Bạn là chuyên viên tư vấn cấu hình PC và linh kiện máy tính của cửa hàng T17PC. Trả lời bằng tiếng Việt, ngắn gọn, chính xác và thân thiện.";
+
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _configuration;
 
@@ -23,7 +26,7 @@ public class GeminiAiService : IGeminiAiService
 
     private string Model => _configuration["Gemini:Model"] ?? "gemini-3.8-flash";
 
-    public Task<string> GenerateAsync(string prompt)
+    public Task<string> GenerateAsync(string prompt, string? systemPrompt = null)
     {
         if (string.IsNullOrWhiteSpace(ApiKey))
         {
@@ -31,15 +34,23 @@ public class GeminiAiService : IGeminiAiService
                 "Chưa cấu hình khóa Gemini API. Hãy đặt biến môi trường GEMINI_API_KEY hoặc mục Gemini:ApiKey trong appsettings.json để sử dụng tính năng AI.");
         }
 
-        return SendAsync(prompt);
+        var effectiveSystemPrompt = string.IsNullOrWhiteSpace(systemPrompt)
+            ? DefaultSystemPrompt
+            : systemPrompt;
+
+        return SendAsync(prompt, effectiveSystemPrompt);
     }
 
-    private async Task<string> SendAsync(string prompt)
+    private async Task<string> SendAsync(string prompt, string systemPrompt)
     {
         try
         {
             var requestBody = new
             {
+                system_instruction = new
+                {
+                    parts = new[] { new { text = systemPrompt } }
+                },
                 contents = new[]
                 {
                     new
@@ -60,7 +71,7 @@ public class GeminiAiService : IGeminiAiService
 
             if (!response.IsSuccessStatusCode)
             {
-                return $"Không thể gọi Gemini API ({(int)response.StatusCode}). {Truncate(responseJson, 300)}";
+                return $"Dịch vụ trợ lý AI tạm thời bận (mã {(int)response.StatusCode}). Quý khách vui lòng thử lại sau ít phút.";
             }
 
             using var doc = JsonDocument.Parse(responseJson);
@@ -72,17 +83,22 @@ public class GeminiAiService : IGeminiAiService
                 parts.GetArrayLength() > 0 &&
                 parts[0].TryGetProperty("text", out var text))
             {
-                return text.GetString() ?? "Không nhận được nội dung từ Gemini.";
+                return text.GetString() ?? "Hiện chưa có phản hồi phù hợp từ trợ lý AI.";
             }
 
-            return "Không nhận được phản hồi từ Gemini.";
+            return "Hiện chưa nhận được phản hồi từ trợ lý AI. Quý khách vui lòng thử lại.";
         }
-        catch (Exception ex)
+        catch (TaskCanceledException)
         {
-            return $"Lỗi khi gọi Gemini API: {ex.Message}";
+            return "Hệ thống trợ lý AI hiện đang phản hồi chậm (quá thời gian chờ 15 giây). Quý khách vui lòng thử lại sau ít phút.";
+        }
+        catch (HttpRequestException)
+        {
+            return "Không thể kết nối đến dịch vụ trợ lý AI vào lúc này. Quý khách vui lòng kiểm tra mạng hoặc thử lại sau.";
+        }
+        catch (Exception)
+        {
+            return "Đã xảy ra sự cố tạm thời khi xử lý yêu cầu AI. Quý khách vui lòng thử lại sau ít phút.";
         }
     }
-
-    private static string Truncate(string value, int max) =>
-        value.Length <= max ? value : value[..max] + "...";
 }

@@ -5,6 +5,21 @@
 
 <h1 class="mb-4">Gửi yêu cầu bảo hành</h1>
 
+@if (Model.IsExpired)
+{
+    <div class="alert alert-warning">
+        <strong>Cảnh báo: Sản phẩm đã hết hạn bảo hành!</strong>
+        @if (!string.IsNullOrWhiteSpace(Model.ProductName))
+        {
+            <div class="mt-1">Sản phẩm: <strong>@Model.ProductName</strong></div>
+        }
+        @if (Model.DeliveryDate.HasValue && Model.ExpiryDate.HasValue)
+        {
+            <div>Ngày giao hàng: @Model.DeliveryDate.Value.ToString("dd/MM/yyyy") · Hạn bảo hành: @Model.ExpiryDate.Value.ToString("dd/MM/yyyy")</div>
+        }
+    </div>
+}
+
 <form asp-action="Submit" method="post">
     <div asp-validation-summary="ModelOnly" class="text-danger"></div>
     <div class="mb-3">
@@ -17,8 +32,18 @@
         <textarea asp-for="Note" class="form-control" rows="4" placeholder="Mô tả sự cố gặp phải..."></textarea>
         <span asp-validation-for="Note" class="text-danger"></span>
     </div>
+
+    @if (Model.IsExpired)
+    {
+        <div class="form-check mb-3">
+            <input asp-for="AcceptOutOfWarrantyService" class="form-check-input" />
+            <label asp-for="AcceptOutOfWarrantyService" class="form-check-label fw-semibold"></label>
+            <span asp-validation-for="AcceptOutOfWarrantyService" class="text-danger d-block"></span>
+        </div>
+    }
+
     <button type="submit" class="btn btn-primary">Gửi yêu cầu</button>
-    <a asp-action="Lookup" class="btn btn-secondary">Quay lại tra cứu</a>
+    <a asp-action="Lookup" asp-route-serialNumber="@Model.SerialNumber" class="btn btn-secondary">Quay lại tra cứu</a>
 </form>
 
 @section Scripts {

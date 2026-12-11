@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using SalesManagement.Data;
 using SalesManagement.Models;
 using SalesManagement.Models.Enums;
+using SalesManagement.Services.Interfaces;
 using SalesManagement.ViewModels;
 
 namespace SalesManagement.Controllers;
@@ -14,19 +15,30 @@ public class WarrantyController : Controller
 {
     private readonly AppDbContext _context;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly IWarrantyService _warrantyService;
 
-    public WarrantyController(AppDbContext context, UserManager<ApplicationUser> userManager)
+    public WarrantyController(
+        AppDbContext context,
+        UserManager<ApplicationUser> userManager,
+        IWarrantyService warrantyService)
     {
         _context = context;
         _userManager = userManager;
+        _warrantyService = warrantyService;
     }
 
     // ---- Customer: look up warranty by serial ----
 
     [HttpGet]
-    public IActionResult Lookup()
+    public async Task<IActionResult> Lookup(string? serialNumber = null)
     {
-        return View(new WarrantyLookupViewModel());
+        if (string.IsNullOrWhiteSpace(serialNumber))
+        {
+            return View(new WarrantyLookupViewModel());
+        }
+
+        var model = await _warrantyService.LookupBySerialAsync(serialNumber);
+        return View(model);
     }
 
     [HttpPost]
@@ -38,34 +50,17 @@ public class WarrantyController : Controller
             return View(model);
         }
 
-        model.Warranty = await _context.Warranties
-            .Include(w => w.WarehouseItem).ThenInclude(wi => wi!.Product)
-            .Include(w => w.OrderItem).ThenInclude(oi => oi!.Product)
-            .FirstOrDefaultAsync(w => w.SerialNumber == model.SerialNumber.Trim());
-
-        if (model.Warranty is not null)
-        {
-            model.History = await _context.WarrantyHistories
-                .Where(h => h.WarrantyId == model.Warranty.Id)
-                .OrderByDescending(h => h.CreatedAt)
-                .ToListAsync();
-        }
-        else
-        {
-            model.WarehouseItem = await _context.WarehouseItems
-                .Include(wi => wi.Product)
-                .FirstOrDefaultAsync(wi => wi.SerialNumber == model.SerialNumber.Trim());
-        }
-
-        return View(model);
+        var result = await _warrantyService.LookupBySerialAsync(model.SerialNumber);
+        return View(result);
     }
 
     // ---- Customer: submit a warranty request ----
 
     [HttpGet]
-    public IActionResult Submit()
+    public async Task<IActionResult> Submit(string? serialNumber = null)
     {
-        return View(new WarrantyRequestViewModel());
+        var model = await _warrantyService.PrepareRequestAsync(serialNumber);
+        return View(model);
     }
 
     [HttpPost]
@@ -83,55 +78,23 @@ public class WarrantyController : Controller
             return Challenge();
         }
 
-        var serial = model.SerialNumber!.Trim();
-
-        // The serial must belong to a sold warehouse item.
-        var warehouseItem = await _context.WarehouseItems
-            .Include(wi => wi.Product)
-            .FirstOrDefaultAsync(wi => wi.SerialNumber == serial);
-
-        if (warehouseItem is null || warehouseItem.Status != WarehouseItemStatus.Sold)
+        var result = await _warrantyService.SubmitRequestAsync(user.Id, model);
+        if (!result.Success)
         {
-            ModelState.AddModelError(nameof(model.SerialNumber), "Không tìm thấy sản phẩm đã bán với số serial này.");
+            if (result.RequiresOutOfWarrantyConfirm)
+            {
+                ModelState.AddModelError(nameof(model.AcceptOutOfWarrantyService), result.ErrorMessage!);
+            }
+            else
+            {
+                ModelState.AddModelError(nameof(model.SerialNumber), result.ErrorMessage!);
+            }
+
             return View(model);
         }
-
-        // Ensure no active warranty already exists for this serial.
-        var existing = await _context.Warranties.AnyAsync(w => w.SerialNumber == serial);
-        if (existing)
-        {
-            ModelState.AddModelError(nameof(model.SerialNumber), "Sản phẩm này đã có hồ sơ bảo hành.");
-            return View(model);
-        }
-
-        var warranty = new Warranty
-        {
-            SerialNumber = serial,
-            WarehouseItemId = warehouseItem.Id,
-            OrderItemId = warehouseItem.OrderId.HasValue
-                ? await _context.OrderItems
-                    .Where(oi => oi.OrderId == warehouseItem.OrderId && oi.ProductId == warehouseItem.ProductId)
-                    .Select(oi => (int?)oi.Id)
-                    .FirstOrDefaultAsync()
-                : null,
-            UserId = user.Id,
-            StartDate = DateTime.UtcNow,
-            EndDate = DateTime.UtcNow.AddMonths(warehouseItem.Product.WarrantyPeriod),
-            Status = WarrantyStatus.Requested,
-            Note = model.Note
-        };
-
-        warranty.History.Add(new WarrantyHistory
-        {
-            Status = WarrantyStatus.Requested,
-            Note = "Khách hàng gửi yêu cầu bảo hành." + (string.IsNullOrWhiteSpace(model.Note) ? "" : $" Mô tả: {model.Note}")
-        });
-
-        _context.Warranties.Add(warranty);
-        await _context.SaveChangesAsync();
 
         TempData["StatusMessage"] = "Yêu cầu bảo hành đã được gửi. Vui lòng chờ nhân viên xử lý.";
-        return RedirectToAction(nameof(Lookup));
+        return RedirectToAction(nameof(Lookup), new { serialNumber = result.Warranty!.SerialNumber });
     }
 
     // ---- Staff/Admin: manage warranty requests ----
@@ -154,24 +117,14 @@ public class WarrantyController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> UpdateStatus(int id, WarrantyStatus status, string? note)
     {
-        var warranty = await _context.Warranties.FirstOrDefaultAsync(w => w.Id == id);
-        if (warranty is null)
+        var result = await _warrantyService.UpdateStatusAsync(id, status, note);
+        if (!result.Success)
         {
-            return NotFound();
+            TempData["Error"] = result.ErrorMessage;
+            return RedirectToAction(nameof(Index));
         }
 
-        warranty.Status = status;
-        warranty.Note = note;
-        warranty.History.Add(new WarrantyHistory
-        {
-            Status = status,
-            Note = note,
-            CreatedAt = DateTime.UtcNow
-        });
-
-        await _context.SaveChangesAsync();
-
-        TempData["StatusMessage"] = $"Đã cập nhật trạng thái bảo hành của serial {warranty.SerialNumber}.";
+        TempData["StatusMessage"] = "Đã cập nhật trạng thái bảo hành và gửi thông báo cho khách hàng.";
         return RedirectToAction(nameof(Index));
     }
 }

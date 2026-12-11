@@ -10,4 +10,12 @@ public class WarrantyRequestViewModel
 
     [Display(Name = "Mô tả sự cố")]
     public string? Note { get; set; }
+
+    [Display(Name = "Tôi vẫn muốn gửi yêu cầu sửa chữa dịch vụ")]
+    public bool AcceptOutOfWarrantyService { get; set; }
+
+    public bool IsExpired { get; set; }
+    public string? ProductName { get; set; }
+    public DateTime? DeliveryDate { get; set; }
+    public DateTime? ExpiryDate { get; set; }
 }

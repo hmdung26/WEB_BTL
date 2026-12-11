@@ -17,20 +17,17 @@ public class OrderController : Controller
     private readonly IOrderService _orderService;
     private readonly AppDbContext _context;
     private readonly UserManager<ApplicationUser> _userManager;
-    private readonly INotificationService _notificationService;
 
     public OrderController(
         ICartService cartService,
         IOrderService orderService,
         AppDbContext context,
-        UserManager<ApplicationUser> userManager,
-        INotificationService notificationService)
+        UserManager<ApplicationUser> userManager)
     {
         _cartService = cartService;
         _orderService = orderService;
         _context = context;
         _userManager = userManager;
-        _notificationService = notificationService;
     }
 
     // ---- Customer checkout ----
@@ -76,6 +73,8 @@ public class OrderController : Controller
         {
             var order = await _orderService.CreateOrderFromCartAsync(
                 user, model.CustomerName, model.CustomerPhone, model.CustomerAddress);
+
+            await _cartService.ClearAsync();
 
             TempData["StatusMessage"] = $"Đặt hàng thành công. Mã đơn: #{order.Id}";
             return RedirectToAction(nameof(My));
@@ -131,6 +130,12 @@ public class OrderController : Controller
             return Forbid();
         }
 
+        ViewBag.OrderSerials = await _context.WarehouseItems
+            .Include(w => w.Product)
+            .Where(w => w.OrderId == order.Id)
+            .OrderBy(w => w.Id)
+            .ToListAsync();
+
         return View(order);
     }
 
@@ -177,63 +182,16 @@ public class OrderController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> UpdateStatus(int id, OrderStatus status)
     {
-        var order = await _context.Orders
-            .Include(o => o.OrderItems)
-            .FirstOrDefaultAsync(o => o.Id == id);
-
-        if (order is null)
+        try
         {
-            return NotFound();
+            await _orderService.UpdateOrderStatusAsync(id, status);
+            TempData["StatusMessage"] = "Đã cập nhật trạng thái đơn hàng.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            TempData["Error"] = ex.Message;
         }
 
-        // When an order is delivered, mark its reserved warehouse items as sold.
-        if (status == OrderStatus.Delivered && order.Status != OrderStatus.Delivered)
-        {
-            var items = await _context.WarehouseItems
-                .Where(w => w.OrderId == order.Id && w.Status == WarehouseItemStatus.Reserved)
-                .ToListAsync();
-
-            foreach (var wi in items)
-            {
-                wi.Status = WarehouseItemStatus.Sold;
-                wi.LastUpdated = DateTime.UtcNow;
-            }
-        }
-
-        // When cancelled, restore stock + release reserved items (reuse order service).
-        if (status == OrderStatus.Cancelled && order.Status != OrderStatus.Cancelled)
-        {
-            foreach (var item in order.OrderItems)
-            {
-                var product = await _context.Products.FirstOrDefaultAsync(p => p.Id == item.ProductId);
-                if (product is not null)
-                {
-                    product.StockQuantity += item.Quantity;
-                }
-            }
-
-            var reserved = await _context.WarehouseItems
-                .Where(w => w.OrderId == order.Id && w.Status == WarehouseItemStatus.Reserved)
-                .ToListAsync();
-
-            foreach (var wi in reserved)
-            {
-                wi.Status = WarehouseItemStatus.Available;
-                wi.OrderId = null;
-                wi.LastUpdated = DateTime.UtcNow;
-            }
-        }
-
-        order.Status = status;
-        await _context.SaveChangesAsync();
-
-        if (order.UserId.HasValue)
-        {
-            await _notificationService.CreateAsync(order.UserId.Value, $"Đơn hàng #{order.Id} cập nhật trạng thái",
-                $"Đơn hàng của bạn đã chuyển sang trạng thái: {status}.");
-        }
-
-        TempData["StatusMessage"] = "Đã cập nhật trạng thái đơn hàng.";
         return RedirectToAction(nameof(Index));
     }
 }
